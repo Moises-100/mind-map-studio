@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="pt-BR" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mind Map Studio Pro - Local</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght=500;700&family=Inter:wght=400;500;600&display=swap" rel="stylesheet">
+
+  <style>
+    * { font-family: 'Inter', sans-serif; box-sizing: border-box; }
+    .title-font { font-family: 'Space Grotesk', sans-serif; }
+    
+    /* Fundo gradiente animado do Canvas */
+    .mind-map-canvas {
+      background: 
+        radial-gradient(circle at 20% 80%, rgba(120, 119, 198, 0.12) 0%, transparent 50%),
+        radial-gradient(circle at 80% 20%, rgba(255, 119, 115, 0.12) 0%, transparent 50%),
+        linear-gradient(135deg, #0f0f23 0%, #1a1a2e 50%, #16213e 100%);
+    }
+    
+    /* Efeito de Vidro Fosco (Glassmorphism) */
+    .glass {
+      background: rgba(255, 255, 255, 0.03);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    /* Estilização dos Blocos (Nós) do Mapa */
+    .node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      cursor: grab;
+      transition: box-shadow 0.2s, border-color 0.2s;
+      z-index: 10;
+    }
+    .node:active { cursor: grabbing; }
+    .node:hover { box-shadow: 0 0 20px rgba(147, 51, 234, 0.3); }
+
+    /* Customização nativa da tag dialog (Modal HTML5) */
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+    }
+
+    /* Ajuste para o container que recebe o Zoom */
+    #zoom-wrapper {
+      transform-origin: center center;
+      transition: transform 0.1s ease-out;
+    }
+
+    /* Scrollbars customizadas e discretas */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+  </style>
+</head>
+
+<body class="h-full overflow-hidden text-white mind-map-canvas">
+
+  <div id="app" class="h-full w-full flex flex-col">
+    
+    <header class="glass border-b border-white/10 px-6 py-4 flex items-center justify-between z-50">
+      <div class="flex items-center gap-4">
+        <div class="flex items-center gap-2 cursor-pointer" onclick="showListView()">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-500/20">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
+          </div>
+          <h1 class="title-font text-xl font-bold tracking-wide">Mind Map Studio</h1>
+        </div>
+        
+        <div id="map-name-container" class="hidden flex items-center gap-2">
+          <span class="text-white/30">/</span>
+          <input type="text" id="map-name-input" class="px-3 py-1.5 rounded-lg text-sm bg-white/5 border border-white/10 focus:outline-none focus:border-purple-500/50" placeholder="Nome do mapa" oninput="updateMapName(this.value)">
+          <button onclick="showListView()" class="p-2 rounded-lg hover:bg-white/5 text-white/60 hover:text-white transition-colors" title="Voltar para a lista">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 17l-5-5m0 0l5-5m-5 5h12" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="editor-controls" class="hidden flex items-center gap-3">
+        <span id="zoom-display" class="text-xs text-white/40 bg-white/5 px-2 py-1 rounded border border-white/5 font-mono">Zoom: 100%</span>
+        <button onclick="saveCurrentMap()" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-all text-sm font-medium">
+          Salvar
+        </button>
+        <button onclick="exportAsPNG()" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 border border-blue-500/20 transition-all text-sm font-medium">
+          Exportar PNG
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden relative">
+      
+      <div id="map-list-view" class="flex-1 overflow-auto p-8 max-w-6xl mx-auto w-full">
+        <div class="mb-10">
+          <h2 class="title-font text-3xl font-bold mb-2">Crie, organize e visualize suas ideias</h2>
+          <p class="text-white/50 text-sm">Seus estudos e rascunhos salvos localmente no seu navegador.</p>
+        </div>
+
+        <div class="mb-12">
+          <h3 class="text-lg font-semibold mb-4 flex items-center gap-2 text-purple-400">
+            Iniciar com um Template
+          </h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <button onclick="createNewMap('blank')" class="group glass rounded-xl p-6 text-left hover:bg-white/5 transition-all border border-white/5 hover:border-white/20">
+              <div class="w-12 h-12 rounded-lg bg-gray-600/20 text-gray-400 flex items-center justify-center mb-4 font-bold">+</div>
+              <h4 class="font-semibold text-white mb-1">Mapa em Branco</h4>
+              <p class="text-xs text-white/40">Comece do absoluto zero</p>
+            </button>
+            <button onclick="createNewMap('study')" class="group glass rounded-xl p-6 text-left hover:bg-white/5 transition-all border border-white/5 hover:border-white/20">
+              <div class="w-12 h-12 rounded-lg bg-blue-600/20 text-blue-400 flex items-center justify-center mb-4 text-xl">📚</div>
+              <h4 class="font-semibold text-white mb-1">Foco em Estudos</h4>
+              <p class="text-xs text-white/40">Resumos e matérias</p>
+            </button>
+            <button onclick="createNewMap('routine')" class="group glass rounded-xl p-6 text-left hover:bg-white/5 transition-all border border-white/5 hover:border-white/20">
+              <div class="w-12 h-12 rounded-lg bg-orange-600/20 text-orange-400 flex items-center justify-center mb-4 text-xl">⏰</div>
+              <h4 class="font-semibold text-white mb-1">Rotina Diária</h4>
+              <p class="text-xs text-white/40">Manhã, tarde e noite</p>
+            </button>
+            <button onclick="createNewMap('checklist')" class="group glass rounded-xl p-6 text-left hover:bg-white/5 transition-all border border-white/5 hover:border-white/20">
+              <div class="w-12 h-12 rounded-lg bg-green-600/20 text-green-400 flex items-center justify-center mb-4 text-xl">✅</div>
+              <h4 class="font-semibold text-white mb-1">Check List</h4>
+              <p class="text-xs text-white/40">Gerenciador de tarefas</p>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="text-lg font-semibold mb-4 flex items-center gap-2 text-emerald-400">
+            Seus Mapas Salvos
+          </h3>
+          <div id="saved-maps-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+          <div id="empty-state" class="text-center py-12 glass rounded-xl border border-dashed border-white/10">
+            <p class="text-white/40 text-sm">Nenhum mapa criado ainda. Escolha um template acima!</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="editor-view" class="hidden flex-1 flex h-full w-full">
+        
+        <div class="w-20 glass border-r border-white/10 flex flex-col items-center py-6 gap-5 z-20">
+          <button onclick="addIndependentNode()" class="flex flex-col items-center gap-1 group" title="Criar um Nó totalmente solto e independente">
+            <div class="w-12 h-12 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex flex-col items-center justify-center transition-all shadow-md font-bold text-lg">Nó</div>
+            <span class="text-[10px] text-white/50 group-hover:text-purple-400">Criar Nó</span>
+          </button>
+
+          <button onclick="addChildNode()" class="flex flex-col items-center gap-1 group" title="Criar um Subtópico conectado ao nó selecionado">
+            <div class="w-12 h-12 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex flex-col items-center justify-center transition-all shadow-md font-bold text-lg">Filho</div>
+            <span class="text-[10px] text-white/50 group-hover:text-blue-400">Criar Filho</span>
+          </button>
+
+          <div class="w-8 h-[1px] bg-white/10 my-1"></div>
+
+          <button onclick="deleteSelectedNode()" class="p-3 rounded-xl bg-white/5 hover:bg-red-500/20 text-white/60 hover:text-red-400 border border-white/10 hover:border-red-500/20 transition-all" title="Excluir item selecionado">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+          </button>
+        </div>
+
+        <div id="canvas-container" class="flex-1 relative overflow-hidden bg-[#070714] cursor-crosshair">
+          <div id="zoom-wrapper" class="absolute inset-0 w-full h-full">
+            <svg id="connections-svg" class="absolute inset-0 w-full h-full pointer-events-none z-0">
+              </svg>
+            <div id="canvas-workspace" class="absolute inset-0 w-full h-full z-10">
+              </div>
+          </div>
+        </div>
+
+        <div class="w-85 glass border-l border-white/10 flex flex-col z-20 h-full">
+          <div class="flex border-b border-white/10 bg-black/20">
+            <button onclick="switchRightTab('properties')" id="tab-prop-btn" class="flex-1 py-3 text-center text-xs font-semibold uppercase tracking-wider border-b-2 border-purple-500 text-purple-400">⚙️ Propriedades</button>
+            <button onclick="switchRightTab('filters')" id="tab-filt-btn" class="flex-1 py-3 text-center text-xs font-semibold uppercase tracking-wider border-b-2 border-transparent text-white/40 hover:text-white">🔍 Filtros</button>
+          </div>
+
+          <div id="panel-properties" class="p-5 flex-1 overflow-y-auto space-y-5">
+            <div id="no-selection-msg" class="text-center py-8 text-sm text-white/30">
+              Selecione qualquer nó na tela para ajustar seus detalhes e propriedades avançadas.
+            </div>
+            
+            <div id="properties-controls" class="hidden space-y-5">
+              <div>
+                <label class="block text-xs text-white/50 mb-1.5 font-medium">Título do Bloco</label>
+                <input type="text" id="node-text-input" class="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:border-purple-500/50" oninput="updateSelectedNodeProp('text', this.value)">
+              </div>
+
+              <div>
+                <label class="block text-xs text-white/50 mb-1.5 font-medium">Status do Progresso</label>
+                <select id="node-status-select" class="w-full px-3 py-2 rounded-lg bg-[#1a1a2e] border border-white/10 text-white text-sm focus:outline-none focus:border-purple-500/50" onchange="updateSelectedNodeProp('status', this.value)">
+                  <option value="">Nenhum</option>
+                  <option value="ideia">💡 Ideia</option>
+                  <option value="andamento">📉 Em Andamento</option>
+                  <option value="concluido">✅ Concluído</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs text-white/50 mb-1.5 font-medium">Prioridade</label>
+                <select id="node-priority-select" class="w-full px-3 py-2 rounded-lg bg-[#1a1a2e] border border-white/10 text-white text-sm focus:outline-none focus:border-purple-500/50" onchange="updateSelectedNodeProp('priority', this.value)">
+                  <option value="">Nenhuma</option>
+                  <option value="alta">🔴 Alta (!)</option>
+                  <option value="media">🟡 Média</option>
+                  <option value="baixa">🟢 Baixa</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs text-white/50 mb-1.5 font-medium">Tags (Separadas por vírgula)</label>
+                <input type="text" id="node-tags-input" class="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:border-purple-500/50" placeholder="ex: estudos, importante" oninput="updateNodeTags(this.value)">
+              </div>
+
+              <div>
+                <label class="block text-xs text-white/50 mb-1.5 font-medium">Ícone Embutido</label>
+                <div class="grid grid-cols-6 gap-1 bg-white/5 p-2 rounded-lg border border-white/5">
+                  <button onclick="updateSelectedNodeProp('icon', '')" class="p-1 rounded hover:bg-white/10 text-xs">❌</button>
+                  <button onclick="updateSelectedNodeProp('icon', '💡')" class="p-1 rounded hover:bg-white/10 text-xs">💡</button>
+                  <button onclick="updateSelectedNodeProp('icon', '⭐')" class="p-1 rounded hover:bg-white/10 text-xs">⭐</button>
+                  <button onclick="updateSelectedNodeProp('icon', '🎯')" class="p-1 rounded hover:bg-white/10 text-xs">🎯</button>
+                  <button onclick="updateSelectedNodeProp('icon', '📝')" class="p-1 rounded hover:bg-white/10 text-xs">📝</button>
+                  <button onclick="updateSelectedNodeProp('icon', '🔥')" class="p-1 rounded hover:bg-white/10 text-xs">🔥</button>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs text-white/50 mb-1.5 font-medium">Anexar Imagem Ilustrativa</label>
+                <input type="file" id="node-image-file" accept="image/*" class="w-full text-xs text-white/40 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-purple-600 file:text-white hover:file:bg-purple-500 cursor-pointer" onchange="uploadNodeImage(this)">
+                <button id="remove-img-btn" onclick="removeNodeImage()" class="mt-1 text-[10px] text-red-400 hover:underline hidden">Remover imagem anexa</button>
+              </div>
+
+              <div>
+                <label class="block text-xs text-white/50 mb-1.5 font-medium">Cor do Contorno</label>
+                <div class="grid grid-cols-5 gap-1.5">
+                  <button onclick="updateSelectedNodeProp('color', '#9333ea')" class="w-7 h-7 rounded bg-purple-600 border border-white/10"></button>
+                  <button onclick="updateSelectedNodeProp('color', '#3b82f6')" class="w-7 h-7 rounded bg-blue-500 border border-white/10"></button>
+                  <button onclick="updateSelectedNodeProp('color', '#22c55e')" class="w-7 h-7 rounded bg-green-500 border border-white/10"></button>
+                  <button onclick="updateSelectedNodeProp('color', '#f97316')" class="w-7 h-7 rounded bg-orange-500 border border-white/10"></button>
+                  <button onclick="updateSelectedNodeProp('color', '#ef4444')" class="w-7 h-7 rounded bg-red-500 border border-white/10"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-filters" class="p-5 flex-1 overflow-y-auto space-y-5 hidden">
+            <div class="flex justify-between items-center">
+              <h4 class="text-xs font-semibold text-white/40 uppercase">Filtros Ativos</h4>
+              <button onclick="clearAllFilters()" class="text-[11px] text-purple-400 hover:underline">Limpar Filtros</button>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs text-white/50 mb-1 font-medium">Filtrar por Status</label>
+                <select id="filter-status" class="w-full px-3 py-1.5 rounded-lg bg-[#1a1a2e] border border-white/10 text-white text-xs focus:outline-none" onchange="applyFilters()">
+                  <option value="">Todos</option>
+                  <option value="ideia">💡 Apenas Ideias</option>
+                  <option value="andamento">📉 Em Andamento</option>
+                  <option value="concluido">✅ Concluídos</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs text-white/50 mb-1 font-medium">Filtrar por Prioridade</label>
+                <select id="filter-priority" class="w-full px-3 py-1.5 rounded-lg bg-[#1a1a2e] border border-white/10 text-white text-xs focus:outline-none" onchange="applyFilters()">
+                  <option value="">Todas</option>
+                  <option value="alta">🔴 Alta</option>
+                  <option value="media">🟡 Média</option>
+                  <option value="baixa">🟢 Baixa</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs text-white/50 mb-1 font-medium">Filtrar por Tag Específica</label>
+                <input type="text" id="filter-tag" class="w-full px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-white text-xs focus:outline-none" placeholder="Digite uma tag (ex: rotina)" oninput="applyFilters()">
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+    <dialog id="delete-modal" class="glass rounded-2xl p-6 max-w-sm border border-white/15 text-white bg-[#1a1a2e]">
+      <h3 class="font-semibold text-lg mb-2">Excluir este mapa?</h3>
+      <p class="text-white/60 text-sm mb-6">Todos os dados salvos localmente serão perdidos permanentemente.</p>
+      <div class="flex gap-3">
+        <button onclick="closeDeleteModal()" class="flex-1 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-white text-sm font-medium">Cancelar</button>
+        <button id="confirm-delete-btn" class="flex-1 px-4 py-2 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-medium">Excluir</button>
+      </div>
+    </dialog>
+
+  </div>
+
+  <script>
+    let state = {
+      maps: [],
+      currentMap: null,
+      selectedNodeId: null,
+      isDragging: false,
+      draggedNodeId: null,
+      dragOffset: { x: 0, y: 0 },
+      zoom: 1.0, 
+      activeTab: 'properties',
+      filters: { status: '', priority: '', tag: '' }
+    };
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadMapsFromStorage();
+      renderMapList();
+      setupZoomFeature();
+    });
+
+    function loadMapsFromStorage() {
+      const saved = localStorage.getItem('mind_studio_maps_pro');
+      state.maps = saved ? JSON.parse(saved) : [];
+    }
+
+    function saveCurrentMap() {
+      if (!state.currentMap) return;
+      const index = state.maps.findIndex(m => m.id === state.currentMap.id);
+      if (index > -1) state.maps[index] = state.currentMap;
+      else state.maps.push(state.currentMap);
+      
+      localStorage.setItem('mind_studio_maps_pro', JSON.stringify(state.maps));
+      alert('Alterações gravadas perfeitamente no navegador!');
+    }
+
+    function renderMapList() {
+      const container = document.getElementById('saved-maps-container');
+      const emptyState = document.getElementById('empty-state');
+      container.innerHTML = '';
+
+      if (state.maps.length === 0) {
+        emptyState.classList.remove('hidden');
+        return;
+      }
+      emptyState.classList.add('hidden');
+
+      state.maps.forEach(map => {
+        const card = document.createElement('div');
+        card.className = 'glass rounded-xl p-5 flex flex-col justify-between border border-white/5 hover:border-purple-500/30 transition-all';
+        card.innerHTML = `
+          <div class="cursor-pointer" onclick="openMap('${map.id}')">
+            <h4 class="font-semibold text-white mb-1">${map.name}</h4>
+            <p class="text-xs text-white/40">${map.nodes.length} caixas criadas</p>
+          </div>
+          <div class="flex justify-end mt-4"><button onclick="askDeleteMap('${map.id}')" class="text-xs text-red-400 hover:text-red-300">Excluir</button></div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function createNewMap(templateType) {
+      const newMap = {
+        id: 'map_' + Date.now(),
+        name: 'Mapa Sem Nome',
+        nodes: []
+      };
+
+      const midX = window.innerWidth / 2 - 100;
+      const midY = window.innerHeight / 2 - 50;
+
+      if (templateType === 'blank') {
+        newMap.name = 'Rascunho Livre';
+        newMap.nodes.push({ id: 'n_root', text: 'Ideia Central', x: midX, y: midY, color: '#9333ea', parentId: null, status:'', priority:'', tags:[], icon:'' });
+      } else if (templateType === 'study') {
+        newMap.name = 'Plano de Estudos';
+        newMap.nodes.push(
+          { id: 'n_study_root', text: 'Matéria Principal', x: midX, y: midY, color: '#3b82f6', parentId: null, status:'ideia', priority:'alta', tags:['estudos'], icon:'📝' },
+          { id: 'n_s1', text: 'Teoria', x: midX + 220, y: midY - 80, color: '#9333ea', parentId: 'n_study_root', status:'andamento', priority:'media', tags:['estudos'], icon:'' },
+          { id: 'n_s2', text: 'Exercícios', x: midX + 220, y: midY + 80, color: '#22c55e', parentId: 'n_study_root', status:'', priority:'baixa', tags:['estudos'], icon:'' }
+        );
+      } else if (templateType === 'routine') {
+        newMap.name = 'Minha Rotina Semanal';
+        newMap.nodes.push(
+          { id: 'n_r_root', text: 'Rotina Diária', x: midX, y: midY, color: '#f97316', parentId: null, status:'', priority:'', tags:['rotina'], icon:'⏰' },
+          { id: 'n_r1', text: 'Manhã', x: midX + 200, y: midY - 100, color: '#3b82f6', parentId: 'n_r_root', status:'', priority:'', tags:['rotina'], icon:'💡' },
+          { id: 'n_r2', text: 'Tarde', x: midX + 200, y: midY, color: '#9333ea', parentId: 'n_r_root', status:'', priority:'', tags:['rotina'], icon:'' },
+          { id: 'n_r3', text: 'Noite', x: midX + 200, y: midY + 100, color: '#ef4444', parentId: 'n_r_root', status:'', priority:'', tags:['rotina'], icon:'' }
+        );
+      } else if (templateType === 'checklist') {
+        newMap.name = 'Lista de Tarefas';
+        newMap.nodes.push(
+          { id: 'n_c_root', text: 'Check List Geral', x: midX, y: midY, color: '#22c55e', parentId: null, status:'', priority:'', tags:['checklist'], icon:'✅' },
+          { id: 'n_c1', text: 'Tarefa Importante', x: midX + 220, y: midY - 50, color: '#ef4444', parentId: 'n_c_root', status:'andamento', priority:'alta', tags:['checklist'], icon:'🔥' },
+          { id: 'n_c2', text: 'Revisão Concluída', x: midX + 220, y: midY + 50, color: '#22c55e', parentId: 'n_c_root', status:'concluido', priority:'baixa', tags:['checklist'], icon:'' }
+        );
+      }
+
+      state.currentMap = newMap;
+      openEditor();
+    }
+
+    function openMap(id) {
+      state.currentMap = state.maps.find(m => m.id === id);
+      openEditor();
+    }
+
+    function openEditor() {
+      document.getElementById('map-list-view').classList.add('hidden');
+      document.getElementById('editor-view').classList.remove('hidden');
+      document.getElementById('map-name-container').classList.remove('hidden');
+      document.getElementById('editor-controls').classList.remove('hidden');
+      document.getElementById('map-name-input').value = state.currentMap.name;
+      
+      state.selectedNodeId = null;
+      state.zoom = 1.0;
+      updateZoomStyle();
+      clearAllFilters();
+      hidePropertiesPanel();
+      renderCanvas();
+    }
+
+    function showListView() {
+      document.getElementById('map-list-view').classList.remove('hidden');
+      document.getElementById('editor-view').classList.add('hidden');
+      document.getElementById('map-name-container').classList.add('hidden');
+      document.getElementById('editor-controls').classList.add('hidden');
+      loadMapsFromStorage();
+      renderMapList();
+    }
+
+    function updateMapName(val) {
+      if (state.currentMap) state.currentMap.name = val;
+    }
+
+    function setupZoomFeature() {
+      const container = document.getElementById('canvas-container');
+      container.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (e.deltaY < 0) {
+          state.zoom = Math.min(state.zoom + 0.08, 2.0);
+        } else {
+          state.zoom = Math.max(state.zoom - 0.08, 0.4);
+        }
+        updateZoomStyle();
+      });
+    }
+
+    function updateZoomStyle() {
+      document.getElementById('zoom-wrapper').style.transform = `scale(${state.zoom})`;
+      document.getElementById('zoom-display').innerText = `Zoom: ${Math.round(state.zoom * 100)}%`;
+    }
+
+    function addIndependentNode() {
+      const newNode = {
+        id: 'node_' + Date.now(),
+        text: 'Novo Tópico Solto',
+        x: (window.innerWidth / 2 - 100) / state.zoom,
+        y: (window.innerHeight / 2 - 50) / state.zoom,
+        color: '#9333ea',
+        parentId: null,
+        status: '',
+        priority: '',
+        tags: [],
+        icon: '',
+        image: ''
+      };
+      state.currentMap.nodes.push(newNode);
+      selectNode(newNode.id);
+    }
+
+    function addChildNode() {
+      if (!state.selectedNodeId) {
+        alert('Selecione uma caixa/nó existente na tela primeiro para vinculá-lo como pai deste sub-tópico!');
+        return;
+      }
+      const parentNode = state.currentMap.nodes.find(n => n.id === state.selectedNodeId);
+      const newNode = {
+        id: 'node_' + Date.now(),
+        text: 'Subtópico Filho',
+        x: parentNode.x + 200,
+        y: parentNode.y + (Math.random() * 80 - 40),
+        color: parentNode.color,
+        parentId: state.selectedNodeId,
+        status: '',
+        priority: '',
+        tags: [...(parentNode.tags || [])],
+        icon: '',
+        image: ''
+      };
+      state.currentMap.nodes.push(newNode);
+      selectNode(newNode.id);
+    }
+
+    function applyFilters() {
+      state.filters.status = document.getElementById('filter-status').value;
+      state.filters.priority = document.getElementById('filter-priority').value;
+      state.filters.tag = document.getElementById('filter-tag').value.trim().toLowerCase();
+      renderCanvas();
+    }
+
+    function clearAllFilters() {
+      state.filters = { status: '', priority: '', tag: '' };
+      document.getElementById('filter-status').value = '';
+      document.getElementById('filter-priority').value = '';
+      document.getElementById('filter-tag').value = '';
+      renderCanvas();
+    }
+
+    function renderCanvas() {
+      const workspace = document.getElementById('canvas-workspace');
+      workspace.innerHTML = '';
+      
+      const visibleNodes = state.currentMap.nodes.filter(node => {
+        if (state.filters.status && node.status !== state.filters.status) return false;
+        if (state.filters.priority && node.priority !== state.filters.priority) return false;
+        if (state.filters.tag) {
+          const hasTag = node.tags && node.tags.some(t => t.toLowerCase().includes(state.filters.tag));
+          if (!hasTag) return false;
+        }
+        return true;
+      });
+
+      visibleNodes.forEach(node => {
+        const div = document.createElement('div');
+        div.id = node.id;
+        div.className = `node glass px-5 py-3 rounded-xl border font-medium text-sm flex flex-col items-center gap-1.5 text-center min-w-[140px] max-w-[220px] ${state.selectedNodeId === node.id ? 'ring-2 ring-purple-500 border-transparent' : ''}`;
+        div.style.left = `${node.x}px`;
+        div.style.top = `${node.y}px`;
+        div.style.borderColor = node.color || 'rgba(255,255,255,0.1)';
+        
+        let nodeContentHtml = `<div class="flex items-center gap-1.5 justify-center">`;
+        if (node.icon) nodeContentHtml += `<span>${node.icon}</span>`;
+        nodeContentHtml += `<span>${node.text}</span></div>`;
+        
+        if (node.image) {
+          nodeContentHtml += `<img src="${node.image}" class="w-full max-h-20 object-cover rounded border border-white/10 mt-1">`;
+        }
+
+        if (node.tags && node.tags.length > 0) {
+          nodeContentHtml += `<div class="flex flex-wrap gap-1 mt-1 justify-center">` + 
+            node.tags.map(t => `<span class="text-[9px] bg-purple-500/20 text-purple-300 px-1.5 py-0.5 rounded">#${t}</span>`).join('') + 
+            `</div>`;
+        }
+
+        if (node.priority === 'alta') {
+          nodeContentHtml += `<div class="absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-red-500 text-white font-bold flex items-center justify-center text-xs animate-pulse border border-white/20" title="Prioridade Alta!">!</div>`;
+        }
+
+        div.innerHTML = nodeContentHtml;
+
+        div.addEventListener('mousedown', (e) => {
+          e.stopPropagation();
+          state.isDragging = true;
+          state.draggedNodeId = node.id;
+          state.dragOffset = {
+            x: e.clientX - (node.x * state.zoom),
+            y: e.clientY - (node.y * state.zoom)
+          };
+          selectNode(node.id);
+        });
+
+        workspace.appendChild(div);
+      });
+
+      updateConnections(visibleNodes);
+    }
+
+    function updateConnections(visibleNodes) {
+      const svg = document.getElementById('connections-svg');
+      svg.innerHTML = '';
+      const visibleIds = visibleNodes.map(n => n.id);
+
+      state.currentMap.nodes.forEach(node => {
+        if (node.parentId && visibleIds.includes(node.id) && visibleIds.includes(node.parentId)) {
+          const parent = state.currentMap.nodes.find(n => n.id === node.parentId);
+          if (parent) {
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            const dAttribute = `M ${parent.x} ${parent.y} C ${(parent.x + node.x)/2} ${parent.y}, ${(parent.x + node.x)/2} ${node.y}, ${node.x} ${node.y}`;
+            
+            path.setAttribute('d', dAttribute);
+            path.setAttribute('stroke', node.color || 'rgba(255,255,255,0.2)');
+            path.setAttribute('stroke-width', '2');
+            path.setAttribute('fill', 'none');
+            path.setAttribute('opacity', '0.5');
+            svg.appendChild(path);
+          }
+        }
+      });
+    }
+
+    document.addEventListener('mousemove', (e) => {
+      if (!state.isDragging || !state.draggedNodeId) return;
+      const node = state.currentMap.nodes.find(n => n.id === state.draggedNodeId);
+      if (node) {
+        node.x = (e.clientX - state.dragOffset.x) / state.zoom;
+        node.y = (e.clientY - state.dragOffset.y) / state.zoom;
+        
+        const element = document.getElementById(node.id);
+        if (element) {
+          element.style.left = `${node.x}px`;
+          element.style.top = `${node.y}px`;
+        }
+        renderCanvas();
+      }
+    });
+
+    document.addEventListener('mouseup', () => {
+      state.isDragging = false;
+      state.draggedNodeId = null;
+    });
+
+    function selectNode(id) {
+      state.selectedNodeId = id;
+      const node = state.currentMap.nodes.find(n => n.id === id);
+      
+      document.getElementById('no-selection-msg').classList.add('hidden');
+      document.getElementById('properties-controls').classList.remove('hidden');
+      
+      document.getElementById('node-text-input').value = node.text;
+      document.getElementById('node-status-select').value = node.status || '';
+      document.getElementById('node-priority-select').value = node.priority || '';
+      document.getElementById('node-tags-input').value = node.tags ? node.tags.join(', ') : '';
+      
+      const removeImgBtn = document.getElementById('remove-img-btn');
+      if (node.image) removeImgBtn.classList.remove('hidden');
+      else removeImgBtn.classList.add('hidden');
+
+      renderCanvas();
+    }
+
+    function hidePropertiesPanel() {
+      document.getElementById('no-selection-msg').classList.remove('hidden');
+      document.getElementById('properties-controls').classList.add('hidden');
+    }
+
+    function updateSelectedNodeProp(field, value) {
+      const node = state.currentMap.nodes.find(n => n.id === state.selectedNodeId);
+      if (node) {
+        node[field] = value;
+        renderCanvas();
+      }
+    }
+
+    function updateNodeTags(val) {
+      const node = state.currentMap.nodes.find(n => n.id === state.selectedNodeId);
+      if (node) {
+        node.tags = val.split(',').map(t => t.trim()).filter(t => t !== '');
+        renderCanvas();
+      }
+    }
+
+    function uploadNodeImage(input) {
+      if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          updateSelectedNodeProp('image', e.target.result);
+          document.getElementById('remove-img-btn').classList.remove('hidden');
+        }
+        reader.readAsDataURL(input.files[0]);
+      }
+    }
+
+    function removeNodeImage() {
+      updateSelectedNodeProp('image', '');
+      document.getElementById('node-image-file').value = '';
+      document.getElementById('remove-img-btn').classList.add('hidden');
+    }
+
+    function deleteSelectedNode() {
+      if (!state.selectedNodeId) return;
+      const currentNode = state.currentMap.nodes.find(n => n.id === state.selectedNodeId);
+      state.currentMap.nodes = state.currentMap.nodes.filter(n => n.id !== state.selectedNodeId);
+      
+      state.currentMap.nodes.forEach(n => {
+        if (n.parentId === state.selectedNodeId) n.parentId = currentNode.parentId;
+      });
+
+      state.selectedNodeId = null;
+      hidePropertiesPanel();
+      renderCanvas();
+    }
+
+    function switchRightTab(tabName) {
+      state.activeTab = tabName;
+      const propPanel = document.getElementById('panel-properties');
+      const filtPanel = document.getElementById('panel-filters');
+      const propBtn = document.getElementById('tab-prop-btn');
+      const filtBtn = document.getElementById('tab-filt-btn');
+
+      if (tabName === 'properties') {
+        propPanel.classList.remove('hidden');
+        filtPanel.classList.add('hidden');
+        propBtn.className = "flex-1 py-3 text-center text-xs font-semibold uppercase tracking-wider border-b-2 border-purple-500 text-purple-400";
+        filtBtn.className = "flex-1 py-3 text-center text-xs font-semibold uppercase tracking-wider border-b-2 border-transparent text-white/40 hover:text-white";
+      } else {
+        propPanel.classList.add('hidden');
+        filtPanel.classList.remove('hidden');
+        propBtn.className = "flex-1 py-3 text-center text-xs font-semibold uppercase tracking-wider border-b-2 border-transparent text-white/40 hover:text-white";
+        filtBtn.className = "flex-1 py-3 text-center text-xs font-semibold uppercase tracking-wider border-b-2 border-purple-500 text-purple-400";
+      }
+    }
+
+    let mapIdToDelete = null;
+    function askDeleteMap(id) {
+      mapIdToDelete = id;
+      const modal = document.getElementById('delete-modal');
+      modal.showModal();
+      document.getElementById('confirm-delete-btn').onclick = () => {
+        state.maps = state.maps.filter(m => m.id !== mapIdToDelete);
+        localStorage.setItem('mind_studio_maps_pro', JSON.stringify(state.maps));
+        closeDeleteModal();
+        renderMapList();
+      };
+    }
+
+    function closeDeleteModal() { document.getElementById('delete-modal').close(); }
+
+    function exportAsPNG() {
+      const container = document.getElementById('canvas-container');
+      const oldZoom = state.zoom;
+      state.zoom = 1.0;
+      updateZoomStyle();
+      
+      setTimeout(() => {
+        html2canvas(container, { backgroundColor: '#070714' }).then(canvas => {
+          const link = document.createElement('a');
+          link.download = `${state.currentMap.name || 'mapa'}.png`;
+          link.href = canvas.toDataURL();
+          link.click();
+          
+          state.zoom = oldZoom;
+          updateZoomStyle();
+        });
+      }, 200);
+    }
+  </script>
+</body>
+</html>
